@@ -359,7 +359,7 @@ void MOCPlotter::render_image() {
     const Direction u = this->get_tracking_direction();
 
 // Go through each pixel
-#ifdef ABEILLE_USE_OMP
+#ifdef SCARABEE_USE_OMP
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (uint32_t j = 0; j < image.height(); j++) {
@@ -422,7 +422,7 @@ void MOCPlotter::render_image() {
     const Direction u = this->get_comp_tracking_direction();
 
     // Go through each pixel
-#ifdef ABEILLE_USE_OMP
+#ifdef SCARABEE_USE_OMP
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (uint32_t i = 0; i < image.width(); i++) {

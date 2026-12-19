@@ -4,6 +4,19 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/details/null_mutex.h>
+#include <spdlog/fmt/ranges.h>
+
+#include <optional>
+template <typename T>
+struct fmt::formatter<std::optional<T>> : fmt::formatter<T> {
+  template <typename FormatContext>
+  auto format(const std::optional<T>& value, FormatContext& ctx) const {
+    if (value) {
+      return fmt::formatter<T>::format(*value, ctx);
+    }
+    return fmt::format_to(ctx.out(), "nullopt");
+  }
+};
 
 #include <pybind11/pybind11.h>
 namespace py = pybind11;

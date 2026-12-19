@@ -5,6 +5,8 @@ project(${SKBUILD_PROJECT_NAME}
 
 option(SCARABEE_USE_OMP "Compile Scarabée with OpenMP for shared memory parallelism" ON)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Check if we are on read-the-docs
 set(SCARABEE_ON_RTD OFF) # Building on ReadTheDocs. If true, uses system HDF5.
 if(DEFINED ENV{READTHEDOCS})
@@ -234,8 +236,10 @@ set(SCARABEE_SOURCES src/scarabee/_scarabee/constants.cpp
                      src/scarabee/_scarabee/spherical_harmonics.cpp
                      src/scarabee/_scarabee/depletion_chain.cpp
                      src/scarabee/_scarabee/depletion_matrix.cpp
+                     src/scarabee/_scarabee/plotter.cpp
                      #=================================================
                      src/scarabee/_scarabee/python/scarabee.cpp
+                     src/scarabee/_scarabee/python/geometry.cpp
                      src/scarabee/_scarabee/python/nuclide_names.cpp
                      src/scarabee/_scarabee/python/tab1.cpp
                      src/scarabee/_scarabee/python/vector.cpp

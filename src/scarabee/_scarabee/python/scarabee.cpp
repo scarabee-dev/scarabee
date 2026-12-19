@@ -7,6 +7,7 @@
 
 namespace py = pybind11;
 
+extern void init_Geo(py::module&);
 extern void init_Tab1(py::module&);
 extern void init_NuclideNameFuncs(py::module&);
 extern void init_XS1D(py::module&);
@@ -55,6 +56,12 @@ extern void init_all_NodalDiffusionDrivers(py::module&);
 PYBIND11_MODULE(_scarabee, m, py::mod_gil_not_used()) {
   xt::import_numpy();
 
+  // Define and initialize the geometry submodule
+  auto geo =
+      m.def_submodule("geo", "Geometry tools for use in MOC calculations.");
+  init_Geo(geo);
+
+  // Do initialization for all parts of main module
   init_Logging(m);
   init_Tab1(m);
   init_NuclideNameFuncs(m);
