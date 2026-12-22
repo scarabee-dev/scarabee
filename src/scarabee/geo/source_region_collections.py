@@ -1,13 +1,10 @@
 from .._scarabee.geo import (
     Vertex,
     Segment,
-    Arc,
-    Circle,
     Wire,
     Face,
     BoundingBox,
     SourceRegion,
-    SVGStyle,
     SVGExporter,
 )
 from .._scarabee import CrossSection
@@ -197,14 +194,14 @@ class PWRCell(CartesianCell):
                 "xs list must have one more entry than the number of radii."
             )
 
-        if self.isect not in [-1, 0, 1, 2, 3, 4]:
-            raise ValueError("isect must be one of [-1, 0, 1, 2, 3, 4].")
+        if self.isect not in [-1, 0, 1, 2, 3, 4, 5]:
+            raise ValueError("isect must be one of [-1, 0, 1, 2, 3, 4, 5].")
 
         if self.jsect < 0 or self.jsect > len(self.radii):
             raise ValueError("jsect must be in the interval [0, len(radii)].")
 
         # Dict to convert from isect to number of angular regions
-        num_ang_segs = {-1: 4, 0: 1, 1: 4, 2: 8, 3: 8, 4: 8}
+        num_ang_segs = {-1: 4, 0: 1, 1: 4, 2: 8, 3: 8, 4: 8, 5: 16}
 
         # Get all our regions
         faces = carcell(self.pitch, self.pitch, self.radii, self.isect, self.jsect)

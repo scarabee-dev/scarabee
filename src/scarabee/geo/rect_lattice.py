@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from .._scarabee.geo import Vertex, SourceRegion
 from .source_region_collections import SRCollection, CartesianCell
 
