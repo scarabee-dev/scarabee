@@ -6,6 +6,7 @@
 #include <data/cross_section.hpp>
 #include <utils/constants.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -16,6 +17,21 @@ class SourceRegion {
   SourceRegion(const Face& f, const std::shared_ptr<CrossSection>& xs,
                std::uint32_t user_id = 0)
       : face_(f), xs_(xs), user_id_(user_id), id_(id_counter_++) {}
+
+  // This constructor is only used for de-pickling
+  SourceRegion(const Face& f, const std::shared_ptr<CrossSection>& xs,
+               std::uint32_t user_id, std::uint32_t id)
+      : face_(f), xs_(xs), user_id_(user_id), id_(id) {
+    const std::uint32_t new_id_counter = id_ + 1;
+    uint32_t current_id_counter = id_counter_.load(std::memory_order_relaxed);
+    while (current_id_counter < new_id_counter &&
+           !id_counter_.compare_exchange_weak(
+               current_id_counter, new_id_counter, std::memory_order_release,
+               std::memory_order_relaxed)) {
+      // Loop body intentionally empty.
+      // compare_exchange_weak updates 'current' on failure
+    }
+  }
 
   SourceRegion(const SourceRegion& other)
       : face_(other.face()),
@@ -58,7 +74,8 @@ class SourceRegion {
   std::uint32_t user_id_;
   std::uint32_t id_;
 
-  static std::uint32_t id_counter_;  // declared in python/geometry.cpp
+  // declared in python/geometry.cpp
+  static std::atomic<std::uint32_t> id_counter_;
 };
 
 }  // namespace scarabee::geo

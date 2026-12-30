@@ -140,7 +140,7 @@ void Plotter::render_viewport() {
 
     msri = geom_->locate_ray(Ray(mp, mu));
     if (msri) {
-      msr = &(*geom_)[*msri];
+      msr = (*geom_)[*msri].get();
       mxs = msr->xs().get();
     } else {
       msr = nullptr;
@@ -382,7 +382,7 @@ void Plotter::render_image() {
 
       auto maybe_sr_ind = geom_->locate_ray(r);
       const SourceRegion* sr = nullptr;
-      sr = maybe_sr_ind ? &(*geom_)[*maybe_sr_ind] : nullptr;
+      sr = maybe_sr_ind ? (*geom_)[*maybe_sr_ind].get() : nullptr;
       ImApp::Pixel pixel_color = this->get_color(sr);
 
       uint32_t i = 0;
@@ -390,7 +390,7 @@ void Plotter::render_image() {
         // Get the boundary distance
         double bound_distance = INF;
         if (maybe_sr_ind) {
-          bound_distance = (*geom_)[*maybe_sr_ind].distance(r);
+          bound_distance = (*geom_)[*maybe_sr_ind]->distance(r);
         } else {
           bound_distance = geom_->distance_to_next_sr(r);
         }
@@ -424,7 +424,7 @@ void Plotter::render_image() {
           r.origin += npixels_dist * r.direction;
         }
         maybe_sr_ind = geom_->locate_ray(r);
-        sr = maybe_sr_ind ? &(*geom_)[*maybe_sr_ind] : nullptr;
+        sr = maybe_sr_ind ? (*geom_)[*maybe_sr_ind].get() : nullptr;
         pixel_color = this->get_color(sr);
         if (pixels_to_bound - static_cast<double>(npixels) < 0.5) {
           if (i >= image.width()) break;
@@ -453,7 +453,7 @@ void Plotter::render_image() {
         // Get the boundary distance
         double bound_distance = INF;
         if (maybe_sr_ind) {
-          bound_distance = (*geom_)[*maybe_sr_ind].distance(r);
+          bound_distance = (*geom_)[*maybe_sr_ind]->distance(r);
         } else {
           bound_distance = geom_->distance_to_next_sr(r);
         }
@@ -654,7 +654,7 @@ void Plotter::write_to_svg(std::string fname) {
 
   // Add all source regions
   for (std::size_t i = 0; i < geom_->size(); i++) {
-    const SourceRegion* sr = &(*geom_)[i];
+    const SourceRegion* sr = (*geom_)[i].get();
     auto pixel = this->get_color(sr);
 
     std::uint32_t color = (std::uint32_t(pixel.r()) << 16) |

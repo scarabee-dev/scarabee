@@ -8,13 +8,19 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <set>
+#include <sstream>
+#include <utility>
 #include <vector>
 
 namespace scarabee::geo {
 
 class Geometry {
  public:
-  Geometry(std::vector<std::unique_ptr<SourceRegion>> source_regions,
+  enum class Type { Rectangular, RightTriangular, Hexagonal };
+
+ public:
+  Geometry(std::vector<std::shared_ptr<SourceRegion>> source_regions, Type type,
            const std::vector<double>& x_bounds,
            const std::vector<double>& y_bounds)
       : source_regions_(std::move(source_regions)),
@@ -22,7 +28,8 @@ class Geometry {
         y_(y_bounds),
         regions_(),
         bounding_box_(Vertex(0., 0.), Vertex(1., 1.)),
-        area_(0.) {
+        area_(0.),
+        type_(type) {
     if (x_.size() < 2) {
       auto mssg = "Must provide at least two x boundaries.";
       spdlog::error(mssg);
@@ -81,23 +88,39 @@ class Geometry {
     // Accumulate area, grow the bounding box, and fill regions
     regions_.resize(nx() * ny(), {});
     area_ = 0.;
+    std::set<std::size_t> sr_bins;
     for (std::size_t i = 0; i < source_regions_.size(); i++) {
       const SourceRegion& sr = *source_regions_[i];
       const auto sr_bb = sr.face().bounding_box();
       bounding_box_.expand(sr_bb);
       area_ += sr.area();
 
+      sr_bins.clear();
+
+      // Check all vertices along the outer wire
+      const auto vertices = sr.face().outer_wire().get_all_vertices();
       const Vertex sr_bb_center(0.5 * (sr_bb.low.x + sr_bb.high.x),
                                 0.5 * (sr_bb.low.y + sr_bb.high.y));
-      const Ray r(sr_bb_center, Direction(1., 0.));
-      auto maybe_bin = this->locate_bin(r);
-      if (maybe_bin.has_value() == false) {
+      for (const auto& V : vertices) {
+        auto dir = sr_bb_center - V;
+        auto maybe_bin = this->locate_bin(Ray(V, Direction(dir.x, dir.y)));
+        if (maybe_bin) sr_bins.insert(*maybe_bin);
+      }
+
+      // Also check the bounding box center
+      auto maybe_bin = this->locate_bin(Ray(sr_bb_center, Direction(1., 0.)));
+      if (maybe_bin) sr_bins.insert(*maybe_bin);
+
+      // If we don't have any bins, there is a big problem
+      if (sr_bins.empty()) {
         auto mssg = "The source region at index " + std::to_string(i) +
                     " is outside the search grid.";
         spdlog::error(mssg);
         throw ScarabeeException(mssg);
       }
-      regions_[maybe_bin.value()].push_back(i);
+
+      // Save all bins
+      for (const auto bin : sr_bins) regions_[bin].push_back(i);
     }
 
     // Make sure the bounding box agrees with the grids
@@ -136,15 +159,28 @@ class Geometry {
 
   std::size_t size() const { return source_regions_.size(); }
 
+  Type type() const { return type_; }
+
   std::size_t nx() const { return x_.size() - 1; }
   std::size_t ny() const { return y_.size() - 1; }
 
+  const std::vector<double>& x_bounds() const { return x_; }
+  const std::vector<double>& y_bounds() const { return y_; }
+
+  const std::vector<std::shared_ptr<SourceRegion>>& source_regions() const {
+    return source_regions_;
+  }
+
   double area() const { return area_; }
 
-  SourceRegion& operator[](std::size_t i) { return *source_regions_[i]; }
+  const BoundingBox& bounding_box() const { return bounding_box_; }
 
-  const SourceRegion& operator[](std::size_t i) const {
-    return *source_regions_[i];
+  std::shared_ptr<const SourceRegion> operator[](std::size_t i) const {
+    return source_regions_[i];
+  }
+
+  const std::shared_ptr<SourceRegion>& operator[](std::size_t i) {
+    return source_regions_[i];
   }
 
   std::optional<std::size_t> locate_bin(const Ray& r) const {
@@ -200,6 +236,63 @@ class Geometry {
     }
 
     return std::nullopt;
+  }
+
+  std::vector<std::pair<double, std::optional<std::size_t>>> trace_ray(
+      const Ray& r_orig) const {
+    // List of distance, SourceRegion index pairs
+    std::vector<std::pair<double, std::optional<std::size_t>>> out;
+
+    // Current ray
+    auto r_current = r_orig;
+
+    // Get the starting source region index
+    auto maybe_sr_ind = this->locate_ray(r_current);
+
+    // Starts outside the geometry. See if it will enter.
+    if (maybe_sr_ind.has_value() == false) {
+      double dist_to_geom_entry = this->distance_to_next_sr(r_current);
+      // Store a single pair with no index and reutrn.
+      out.emplace_back(dist_to_geom_entry, std::nullopt);
+      if (dist_to_geom_entry == INF) {
+        // We never enter the geometry, so just return now.
+        return out;
+      }
+
+      // Move the ray to the entry point
+      r_current.origin += dist_to_geom_entry * r_current.direction;
+
+      // Get the current source region
+      maybe_sr_ind = this->locate_ray(r_current);
+    }
+
+    if (maybe_sr_ind.has_value() == false) {
+      // If we aren't in a soure region here, this is a problem.
+      const auto mssg = "The Ray is not located inside any SourceRegion.";
+      spdlog::error(mssg);
+      throw ScarabeeException(mssg);
+    }
+
+    while (maybe_sr_ind.has_value()) {
+      double dist_sr = source_regions_[*maybe_sr_ind]->distance(r_current);
+      out.emplace_back(dist_sr, maybe_sr_ind);
+      r_current.origin += dist_sr * r_current.direction;
+      maybe_sr_ind = this->locate_ray(r_current);
+    }
+
+    // Once here, we are no longer inside a source region. Make sure it isn't
+    // possible to re-enter. That would mean the geometry has holes !
+    double dist_to_geom_reentry = this->distance_to_next_sr(r_current);
+    if (dist_to_geom_reentry != INF) {
+      std::stringstream mssg;
+      mssg << "Encountered a hole in the geometry at " << r_current.origin
+           << " pointing in direction " << r_current.direction << ".";
+      const auto mssg_str = mssg.str();
+      spdlog::error(mssg_str);
+      throw ScarabeeException(mssg_str);
+    }
+
+    return out;
   }
 
   double distance_to_next_sr(const Ray& r) const {
@@ -263,12 +356,13 @@ class Geometry {
   }
 
  private:
-  std::vector<std::unique_ptr<SourceRegion>> source_regions_;
+  std::vector<std::shared_ptr<SourceRegion>> source_regions_;
   std::vector<double> x_, y_;  // Edges along x and y
   std::vector<std::vector<std::size_t>>
       regions_;  // List of region indices for an (x,y)
   BoundingBox bounding_box_;
   double area_;
+  Type type_;
 };
 
 }  // namespace scarabee::geo

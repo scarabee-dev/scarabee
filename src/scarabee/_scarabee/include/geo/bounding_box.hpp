@@ -9,6 +9,8 @@
 #include <utils/logging.hpp>
 #include <utils/scarabee_exception.hpp>
 
+#include <cereal/cereal.hpp>
+
 namespace scarabee::geo {
 
 struct BoundingBox {
@@ -115,6 +117,15 @@ struct BoundingBox {
     if (new_bb.low.y < low.y) low.y = new_bb.low.y;
     if (new_bb.high.x > high.x) high.x = new_bb.high.x;
     if (new_bb.high.y > high.y) high.y = new_bb.high.y;
+  }
+
+ private:
+  BoundingBox() : low(-1., -1.), high(1., 1.) {}
+
+  friend class cereal::access;
+  template <class Archive>
+  void serialize(Archive& arc) {
+    arc(CEREAL_NVP(low), CEREAL_NVP(high));
   }
 };
 

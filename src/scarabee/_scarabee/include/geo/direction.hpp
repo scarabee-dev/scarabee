@@ -5,6 +5,9 @@
 #include <utils/logging.hpp>
 #include <utils/scarabee_exception.hpp>
 
+#include <cereal/cereal.hpp>
+#include <cereal/types/base_class.hpp>
+
 namespace scarabee::geo {
 
 struct Direction : protected Vertex {
@@ -50,6 +53,15 @@ struct Direction : protected Vertex {
 
   Vertex operator-(const Vertex& v) const { return Vertex::operator-(v); }
   Vertex operator-(const Direction& d) const { return Vertex::operator-(d); }
+
+ private:
+  Direction() : Vertex(1., 0.) {}
+
+  friend class cereal::access;
+  template <class Archive>
+  void serialize(Archive& arc) {
+    arc(cereal::base_class<Vertex>(this));
+  }
 };
 
 inline Vertex operator*(double c, const Direction& d) { return d * c; }

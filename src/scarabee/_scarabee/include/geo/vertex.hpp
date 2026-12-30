@@ -3,6 +3,8 @@
 
 #include <geo/constants.hpp>
 
+#include <cereal/cereal.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <ostream>
@@ -86,6 +88,15 @@ struct Vertex {
     Vertex out(*this);
     out /= c;
     return out;
+  }
+
+ private:
+  Vertex() : x(0.), y(0.) {}
+
+  friend class cereal::access;
+  template <class Archive>
+  void serialize(Archive& arc) {
+    arc(CEREAL_NVP(x), CEREAL_NVP(y));
   }
 };
 

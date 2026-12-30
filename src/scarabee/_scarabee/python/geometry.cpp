@@ -19,7 +19,7 @@ namespace py = pybind11;
 using namespace scarabee::geo;
 
 // Initialization of the static private ID counter from SourceRegion
-std::uint32_t scarabee::geo::SourceRegion::id_counter_{0};
+std::atomic<std::uint32_t> scarabee::geo::SourceRegion::id_counter_{0};
 
 void init_VertexLocation(py::module& m) {
   py::enum_<VertexLocation>(m, "VertexLocation")
@@ -1017,7 +1017,7 @@ void init_SVGExporter(py::module& m) {
 }
 
 void init_SourceRegion(py::module& m) {
-  py::class_<SourceRegion, py::smart_holder>(
+  py::class_<SourceRegion, std::shared_ptr<SourceRegion>>(
       m, "SourceRegion",
       "A Single source region (flat or linear) for use in "
       "MOC, CP, or IC calculations.")
@@ -1085,36 +1085,61 @@ void init_SourceRegion(py::module& m) {
              self.face().translate(t);
              return self;
            })
-      .def("__isub__", [](SourceRegion& self, const Vertex& t) {
-        self.face().translate(-t);
-        return self;
-      });
+      .def("__isub__",
+           [](SourceRegion& self, const Vertex& t) {
+             self.face().translate(-t);
+             return self;
+           })
+      .def(py::pickle(
+          [](const SourceRegion& s) {
+            return py::make_tuple(s.face(), s.xs(), s.user_id(), s.id());
+          },
+          [](py::tuple t) {
+            Face face = t[0].cast<Face>();
+            std::shared_ptr<scarabee::CrossSection> xs =
+                t[1].cast<std::shared_ptr<scarabee::CrossSection>>();
+            std::uint32_t user_id = t[2].cast<std::uint32_t>();
+            std::uint32_t id = t[3].cast<std::uint32_t>();
+            return std::make_shared<SourceRegion>(face, xs, user_id, id);
+          }));
 }
 
 void init_Geometry(py::module& m) {
-  py::class_<Geometry>(m, "Geometry",
-                       "Holds all SourceRegion instances for a MOC problem.")
-      .def(py::init<std::vector<std::unique_ptr<SourceRegion>>,
+  py::enum_<Geometry::Type>(m, "GeometryType")
+      .value("Rectangular", Geometry::Type::Rectangular)
+      .value("RightTriangular", Geometry::Type::RightTriangular)
+      .value("Hexagonal", Geometry::Type::Hexagonal);
+
+  py::class_<Geometry, std::shared_ptr<Geometry>>(
+      m, "Geometry", "Holds all SourceRegion instances for a MOC problem.")
+      .def(py::init<std::vector<std::shared_ptr<SourceRegion>>, Geometry::Type,
                     const std::vector<double>&, const std::vector<double>&>(),
            "Creates a Geometry instance for MOC problems.\n\n"
            "Parameters\n"
            "----------\n"
            "source_regions : list[SourceRegion]\n"
            "    SourceRegion instances for the problem.\n"
+           "type : GeometryType\n"
+           "    Indicates the format of the geometry (Rectangular, "
+           "RightTriangular, or Hexagonal).\n"
            "x_bounds : list[float]\n"
            "    Bounaries along x-axis for the region search mesh.\n"
            "y_bounds : list[float]\n"
            "    Bounaries along y-axis for the region search mesh.\n\n",
-           py::arg("source_regions"), py::arg("x_bounds"), py::arg("y_bounds"))
+           py::arg("source_regions"), py::arg("type"), py::arg("x_bounds"),
+           py::arg("y_bounds"))
       .def_property_readonly(
           "size", &Geometry::size,
           "Number of SourceRegion instances in the geometry.")
+      .def_property_readonly("type", &Geometry::type, "Type of geometry.")
       .def_property_readonly("nx", &Geometry::nx,
                              "Number of bins along x for the search mesh.")
       .def_property_readonly("ny", &Geometry::ny,
                              "Number of bins along y for the search mesh.")
       .def_property_readonly("area", &Geometry::area,
                              "Sum of the area of all source regions.")
+      .def_property_readonly("bounding_box", &Geometry::bounding_box,
+                             "BoundingBox for the entire geometry.")
       .def("locate_ray", &Geometry::locate_ray,
            "Finds the index of the SourceRegion which contains the Ray.\n\n"
            "Paramters\n"
@@ -1128,14 +1153,31 @@ void init_Geometry(py::module& m) {
            "otherwise.\n",
            py::arg("r"))
       .def(
+          "trace_ray", &Geometry::trace_ray,
+          "Follows a Ray through the geometry, computing all intersections.\n\n"
+          "The intersections are provided as a list of distance - index "
+          "tuples. The index is the index of the SourceRegion in the geometry; "
+          "the very first index can be None if the Ray does not start in the "
+          "geometry. Otherwise, no other source region index should be "
+          "None.\n\n"
+          "Paramters\n"
+          "---------\n"
+          "r : Ray\n"
+          "    Ray to trace through the geometry.\n\n"
+          "Returns\n"
+          "-------\n"
+          "list[tuple[float, int | None]]\n"
+          "    List of all distance - source region index pairs.\n",
+          py::arg("r"))
+      .def(
           "__getitem__",
-          [](Geometry& self, std::size_t i) -> SourceRegion* {
+          [](Geometry& self, std::size_t i) -> std::shared_ptr<SourceRegion> {
             if (i >= self.size()) {
               auto mssg = "Index " + std::to_string(i) + " is out of range.";
               spdlog::error(mssg);
               throw scarabee::ScarabeeException(mssg);
             }
-            return &self[i];
+            return self[i];
           },
           "Retrieves the SourceRegion at the provided index.\n\n"
           "Paramters\n"
@@ -1146,7 +1188,7 @@ void init_Geometry(py::module& m) {
           "-------\n"
           "SourceRegion\n"
           "    SourceRegion at index i.\n",
-          py::return_value_policy::reference_internal)
+          py::arg("i"))
       .def(
           "plot",
 #ifndef SCARABEE_ON_RTD
@@ -1164,7 +1206,20 @@ void init_Geometry(py::module& m) {
             throw ScarabeeException(mssg);
           },
 #endif
-          "Opens the graphical geometry plotting window.");
+          "Opens the graphical geometry plotting window.")
+      .def(py::pickle(
+          [](const Geometry& g) {
+            return py::make_tuple(g.source_regions(), g.type(), g.x_bounds(),
+                                  g.y_bounds());
+          },
+          [](py::tuple t) {
+            std::vector<std::shared_ptr<SourceRegion>> sr =
+                t[0].cast<std::vector<std::shared_ptr<SourceRegion>>>();
+            Geometry::Type type = t[1].cast<Geometry::Type>();
+            std::vector<double> x_bounds = t[2].cast<std::vector<double>>();
+            std::vector<double> y_bounds = t[3].cast<std::vector<double>>();
+            return std::make_shared<Geometry>(sr, type, x_bounds, y_bounds);
+          }));
 }
 
 void init_Geo(py::module& m) {
