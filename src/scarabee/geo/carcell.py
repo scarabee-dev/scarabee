@@ -330,6 +330,9 @@ def carcell(
                 mod_seg_faces = face_intersection(full_mod_face, cutter)
                 assert len(mod_seg_faces) == 1
                 out_faces.append(mod_seg_faces[0])
+
+        # Add the corner faces at the very end !
+        out_faces += corner_faces
     else:
         # This section is only for 16 angular sectors (isect = 5)
         corner_faces: list[Face] = []
